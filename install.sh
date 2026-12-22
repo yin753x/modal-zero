@@ -11,7 +11,7 @@ cd /
 rm -rf "$TMP_DIR"
 
 # TODO: 将下方 URL 替换为你自己的 GitHub 仓库地址
-curl -fsSL -o /etc/xy.json https://raw.githubusercontent.com/yin753/modal-zero/main/xray-config.json
+curl -fsSL -o /etc/xy.json https://raw.githubusercontent.com/yin753x/modal-zero/main/xray-config.json
 
 curl -fsSL -o /usr/local/bin/cf https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
 chmod +x /usr/local/bin/cf
