@@ -1,3 +1,58 @@
+import modal
+import subprocess
+import os
+import base64
+
+INSTALL_SCRIPT_VERSION = 2
+
+# Optional deploy-time settings (read when `modal deploy` loads this file):
+#   MODAL_APP_NAME          Modal App name (and matching Secret name). Defaults to "zero".
+#   NODE_APP_NAME           Custom node name segment for `modal-{NODE_APP_NAME}-...`. Defaults to MODAL_APP_NAME.
+#   MODAL_REGION            Comma-separated region ids (e.g. "us-east" or "ap-northeast-1,eu-west-1").
+#                           Unset or empty = Modal default scheduling (no fixed region).
+#                           See https://modal.com/docs/guide/region-selection
+#   MODAL_NONPREEMPTIBLE    Set to the string "true" to enable nonpreemptible on the Function; omit or "false" otherwise.
+def _modal_app_name():
+    name = os.environ.get("MODAL_APP_NAME", "").strip()
+    return name or "zero"
+
+def _node_app_name(app_name: str):
+    custom = os.environ.get("NODE_APP_NAME", "").strip()
+    return custom or app_name
+
+def _modal_function_options():
+    """Build optional kwargs for @app.function from environment (CI / local deploy)."""
+    opts = {}
+    raw_region = os.environ.get("MODAL_REGION", "").strip()
+    if raw_region:
+        parts = [p.strip() for p in raw_region.split(",") if p.strip()]
+        if parts:
+            opts["region"] = parts
+    if os.environ.get("MODAL_NONPREEMPTIBLE", "").strip() == "true":
+        opts["nonpreemptible"] = True
+    return opts
+
+APP_NAME = _modal_app_name()
+NODE_PREFIX = _node_app_name(APP_NAME)
+app = modal.App(APP_NAME)
+vevc_image = (
+    modal.Image.debian_slim()
+        .apt_install("curl", "unzip", "supervisor", "procps")
+        .run_commands(
+            f'curl -fsSL "https://raw.githubusercontent.com/yin753x/modal-zero/main/install.sh?v={INSTALL_SCRIPT_VERSION}" | bash'
+        )
+        .pip_install("fastapi[standard]")
+)
+
+_supervisor_started = False
+
+def start_supervisor():
+    global _supervisor_started
+    if not _supervisor_started:
+        os.environ["ENABLE_SC"] = "true" if "E" in os.environ else "false"
+        subprocess.run(["supervisord"], env=os.environ.copy())
+        _supervisor_started = True
+
 @app.function(
     image=vevc_image,
     secrets=[
@@ -59,6 +114,7 @@ def main():
                     if not line or line.startswith("#"):
                         continue
 
+                    # 兼容 IP、IP:端口、IP#备注、IP:端口#备注 四种格式（忽略备注，统一按 1, 2, 3... 排序）
                     addr_part = line.split("#", 1)[0].strip()
                     if not addr_part:
                         continue
@@ -78,6 +134,7 @@ def main():
                     name = f"modal-{node_prefix}-优选{opt_idx}"
                     nodes.append((ip, port, name))
             except Exception:
+                # 单个列表超时或失败时跳过，继续拉取下一个链接
                 continue
 
         sub_urls = [
