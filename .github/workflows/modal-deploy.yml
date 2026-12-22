@@ -1,0 +1,71 @@
+name: Deploy Modal App
+
+on:
+  workflow_dispatch:
+    inputs:
+      modal_app_name:
+        description: "自定义 Modal 应用名。"
+        required: false
+        default: ""
+      node_app_name:
+        description: "自定义节点名称中的中间名。"
+        required: false
+        default: ""
+      ip_list_urls:
+        description: "优选 IP 列表链接，多个用英文逗号分隔。"
+        required: false
+        default: "https://bestcf.tools12345.com/domain/qms/all.txt"
+      modal_region:
+        description: "指定 Modal 运行区域。多个区域用英文逗号分隔，留空表示不固定区域。"
+        required: false
+        default: ""
+      modal_nonpreemptible:
+        description: "启用非抢占（non-preemptible），开启后可以固定IP，CPU/内存成本更高。"
+        required: false
+        type: choice
+        default: "false"
+        options:
+          - "false"
+          - "true"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Modal CLI
+        run: |
+          python -m pip install --upgrade pip
+          pip install modal
+
+      - name: Sync IP_LIST_URLS to Modal Secret
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_APP_NAME: ${{ inputs.modal_app_name }}
+          IP_LIST_URLS: ${{ inputs.ip_list_urls }}
+        run: |
+          set -euo pipefail
+          APP_NAME="${MODAL_APP_NAME:-zero}"
+          CLEAN_URLS="$(printf '%s' "${IP_LIST_URLS}" | tr '\r\n' ',' | sed -E 's/,[[:space:]]*,/,/g; s/^,[[:space:]]*//; s/[[:space:]]*,[[:space:]]*$//')"
+          modal secret set "${APP_NAME}" "IP_LIST_URLS=${CLEAN_URLS}"
+
+      - name: Deploy with Modal
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          MODAL_APP_NAME: ${{ inputs.modal_app_name }}
+          NODE_APP_NAME: ${{ inputs.node_app_name }}
+          MODAL_REGION: ${{ inputs.modal_region }}
+          MODAL_NONPREEMPTIBLE: ${{ inputs.modal_nonpreemptible }}
+        run: |
+          set -euo pipefail
+          modal deploy main.py
