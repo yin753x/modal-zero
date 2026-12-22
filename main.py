@@ -1,0 +1,143 @@
+import modal
+import subprocess
+import os
+import base64
+
+INSTALL_SCRIPT_VERSION = 2
+
+# Optional deploy-time settings (read when `modal deploy` loads this file):
+#   MODAL_APP_NAME          Modal App name (and matching Secret name). Defaults to "zero".
+#   NODE_APP_NAME           Custom node name segment for `modal-{NODE_APP_NAME}-...`. Defaults to MODAL_APP_NAME.
+#   MODAL_REGION            Comma-separated region ids (e.g. "us-east" or "ap-northeast-1,eu-west-1").
+#                           Unset or empty = Modal default scheduling (no fixed region).
+#                           See https://modal.com/docs/guide/region-selection
+#   MODAL_NONPREEMPTIBLE    Set to the string "true" to enable nonpreemptible on the Function; omit or "false" otherwise.
+def _modal_app_name():
+    name = os.environ.get("MODAL_APP_NAME", "").strip()
+    return name or "zero"
+
+def _node_app_name(app_name: str):
+    custom = os.environ.get("NODE_APP_NAME", "").strip()
+    return custom or app_name
+
+def _modal_function_options():
+    """Build optional kwargs for @app.function from environment (CI / local deploy)."""
+    opts = {}
+    raw_region = os.environ.get("MODAL_REGION", "").strip()
+    if raw_region:
+        parts = [p.strip() for p in raw_region.split(",") if p.strip()]
+        if parts:
+            opts["region"] = parts
+    if os.environ.get("MODAL_NONPREEMPTIBLE", "").strip() == "true":
+        opts["nonpreemptible"] = True
+    return opts
+
+APP_NAME = _modal_app_name()
+NODE_PREFIX = _node_app_name(APP_NAME)
+app = modal.App(APP_NAME)
+vevc_image = (
+    modal.Image.debian_slim()
+        .apt_install("curl", "unzip", "supervisor", "procps")
+        .run_commands(
+            # TODO: 将下方 URL 替换为你自己的 GitHub 仓库地址
+            f'curl -fsSL "https://raw.githubusercontent.com/yin753/modal-zero/main/install.sh?v={INSTALL_SCRIPT_VERSION}" | bash'
+        )
+        .pip_install("fastapi[standard]")
+)
+
+_supervisor_started = False
+
+def start_supervisor():
+    global _supervisor_started
+    if not _supervisor_started:
+        os.environ["ENABLE_SC"] = "true" if "E" in os.environ else "false"
+        subprocess.run(["supervisord"], env=os.environ.copy())
+        _supervisor_started = True
+
+@app.function(
+    image=vevc_image,
+    secrets=[modal.Secret.from_name(APP_NAME)],
+    min_containers=1,
+    max_containers=1,
+    scaledown_window=1200,
+    **_modal_function_options(),
+)
+@modal.asgi_app()
+def main():
+    from fastapi import FastAPI
+    from fastapi.responses import PlainTextResponse
+
+    start_supervisor()
+    web_app = FastAPI()
+    uuid = os.environ["U"]
+
+    @web_app.get("/status", response_class=PlainTextResponse)
+    async def status():
+        start_supervisor()
+        return "UP"
+
+    @web_app.get(f"/{uuid}", response_class=PlainTextResponse)
+    async def sub():
+        import urllib.request
+        import urllib.parse
+
+        start_supervisor()
+        domain = os.environ["D"]
+
+        # 保留原直连节点，防止外部列表拉取失败时订阅为空
+        nodes = [(domain, "443", f"modal-{NODE_PREFIX}-argo")]
+
+        raw_urls = os.environ.get("IP_LIST_URLS", "").strip()
+        if raw_urls:
+            ip_list_urls = [
+                u.strip()
+                for u in raw_urls.replace("\r", ",").replace("\n", ",").split(",")
+                if u.strip()
+            ]
+        else:
+            ip_list_urls = ["https://bestcf.tools12345.com/domain/qms/all.txt"]
+
+        seen = set()
+        opt_idx = 0
+
+        for ip_list_url in ip_list_urls:
+            try:
+                req = urllib.request.Request(ip_list_url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    lines = resp.read().decode("utf-8", errors="ignore").splitlines()
+
+                for line in lines:
+                    line = line.strip()
+                    if not line or line.startswith("#"):
+                        continue
+
+                    # 兼容 IP、IP:端口、IP#备注、IP:端口#备注 四种格式（忽略备注，统一按 1, 2, 3... 排序）
+                    addr_part = line.split("#", 1)[0].strip()
+                    if not addr_part:
+                        continue
+
+                    if ":" in addr_part:
+                        ip, port = addr_part.rsplit(":", 1)
+                    else:
+                        ip, port = addr_part, "443"
+
+                    ip, port = ip.strip(), port.strip()
+                    dedup_key = (ip, port)
+                    if dedup_key in seen:
+                        continue
+                    seen.add(dedup_key)
+
+                    opt_idx += 1
+                    name = f"modal-{NODE_PREFIX}-优选{opt_idx}"
+                    nodes.append((ip, port, name))
+            except Exception:
+                # 单个列表超时或失败时跳过，继续拉取下一个链接
+                continue
+
+        sub_urls = [
+            f"vless://{uuid}@{addr}:{port}?encryption=none&security=tls&sni={domain}&fp=chrome&insecure=0&allowInsecure=0&type=ws&host={domain}&path=%2F%3Fed%3D2560#{urllib.parse.quote(name)}"
+            for addr, port, name in nodes
+        ]
+        return base64.b64encode("\n".join(sub_urls).encode("utf-8")).decode("utf-8")
+
+    return web_app
