@@ -40,7 +40,7 @@ vevc_image = (
         .apt_install("curl", "unzip", "supervisor", "procps")
         .run_commands(
             # TODO: 将下方 URL 替换为你自己的 GitHub 仓库地址
-            f'curl -fsSL "https://raw.githubusercontent.com/yin753/modal-zero/main/install.sh?v={INSTALL_SCRIPT_VERSION}" | bash'
+            f'curl -fsSL "https://raw.githubusercontent.com/yin753x/modal-zero/main/install.sh?v={INSTALL_SCRIPT_VERSION}" | bash'
         )
         .pip_install("fastapi[standard]")
 )
