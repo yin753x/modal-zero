@@ -14,7 +14,7 @@ on:
       ip_list_urls:
         description: "优选 IP 列表链接，多个用英文逗号分隔。"
         required: false
-        default: "https://bestcf.tools12345.com/domain/qms/all.txt"
+        default: "https://bestcf.tools12345.com/domain/qms/all.txt,https://bestcf.tools12345.com/wetest/ipv4.txt"
       modal_region:
         description: "指定 Modal 运行区域。多个区域用英文逗号分隔，留空表示不固定区域。"
         required: false
