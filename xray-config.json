@@ -19,11 +19,12 @@
         ]
       },
       "streamSettings": {
-        "network": "ws",
+        "network": "xhttp",
         "security": "none",
-        "wsSettings": {
+        "xhttpSettings": {
           "host": "",
-          "path": "/"
+          "path": "/xhttp",
+          "mode": "packet-up"
         }
       }
     }
