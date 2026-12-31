@@ -115,7 +115,7 @@ def main():
                 if u.strip()
             ]
         else:
-            ip_list_urls = ["https://bestcf.tools12345.com/domain/qms/all.txt"]
+            ip_list_urls = ["https://bestcf.tools12345.com/wetest/ipv4.txt"]
 
         # 限制优选节点总数，避免订阅节点过多导致面板整组测速超时（默认 10 个，可在 Modal Secret 中设 MAX_OPT_NODES 自定义）
         raw_max = os.environ.get("MAX_OPT_NODES", "").strip()
