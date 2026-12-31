@@ -3,7 +3,8 @@ import subprocess
 import os
 import base64
 
-INSTALL_SCRIPT_VERSION = 2
+# 升级版本号，强制 Modal 重新执行 install.sh 拉取新的 XHTTP 版 xray-config.json
+INSTALL_SCRIPT_VERSION = 3
 
 # Optional deploy-time settings (read when `modal deploy` loads this file):
 #   MODAL_APP_NAME          Modal App name (and matching Secret name). Defaults to "zero".
@@ -87,6 +88,17 @@ def main():
         domain = os.environ["D"]
         node_prefix = os.environ.get("NODE_APP_NAME", "").strip() or APP_NAME
 
+        # ECH 配置：默认使用 Cloudflare ECH + 阿里 DoH；如需关闭可在 Modal Secret 中设 ECH_CONFIG=off
+        ech_config = os.environ.get(
+            "ECH_CONFIG",
+            "cloudflare-ech.com+https://dns.alidns.com/dns-query",
+        ).strip()
+        ech_param = (
+            ""
+            if not ech_config or ech_config.lower() == "off"
+            else f"&ech={urllib.parse.quote(ech_config, safe='')}"
+        )
+
         # 保留原直连节点，防止外部列表拉取失败时订阅为空
         nodes = [(domain, "443", f"modal-{node_prefix}-argo")]
 
@@ -138,7 +150,7 @@ def main():
                 continue
 
         sub_urls = [
-            f"vless://{uuid}@{addr}:{port}?encryption=none&security=tls&sni={domain}&fp=chrome&insecure=0&allowInsecure=0&type=ws&host={domain}&path=%2F%3Fed%3D2560#{urllib.parse.quote(name)}"
+            f"vless://{uuid}@{addr}:{port}?encryption=none&security=tls&sni={domain}&fp=chrome&alpn=h2&type=xhttp&host={domain}&path=%2Fxhttp&mode=packet-up{ech_param}#{urllib.parse.quote(name)}"
             for addr, port, name in nodes
         ]
         return base64.b64encode("\n".join(sub_urls).encode("utf-8")).decode("utf-8")
