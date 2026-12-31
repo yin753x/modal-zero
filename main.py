@@ -3,7 +3,7 @@ import subprocess
 import os
 import base64
 
-# 升级版本号，强制 Modal 重新执行 install.sh 拉取新的 XHTTP 版 xray-config.json
+# 与 XHTTP 版 xray-config.json 保持一致（若后续修改 install.sh / xray-config.json 或想升级 Xray，请递增此数值）
 INSTALL_SCRIPT_VERSION = 3
 
 # Optional deploy-time settings (read when `modal deploy` loads this file):
@@ -13,6 +13,11 @@ INSTALL_SCRIPT_VERSION = 3
 #                           Unset or empty = Modal default scheduling (no fixed region).
 #                           See https://modal.com/docs/guide/region-selection
 #   MODAL_NONPREEMPTIBLE    Set to the string "true" to enable nonpreemptible on the Function; omit or "false" otherwise.
+#
+# Optional runtime settings (read from Modal Secret):
+#   IP_LIST_URLS            Comma/newline separated preferred IP list URLs.
+#   MAX_OPT_NODES           Maximum number of preferred nodes to append (default: 10).
+#   ECH_CONFIG              Custom ECH config string, or "off" to disable ECH query parameter.
 def _modal_app_name():
     name = os.environ.get("MODAL_APP_NAME", "").strip()
     return name or "zero"
@@ -112,16 +117,29 @@ def main():
         else:
             ip_list_urls = ["https://bestcf.tools12345.com/domain/qms/all.txt"]
 
+        # 限制优选节点总数，避免订阅节点过多导致面板整组测速超时（默认 10 个，可在 Modal Secret 中设 MAX_OPT_NODES 自定义）
+        raw_max = os.environ.get("MAX_OPT_NODES", "").strip()
+        try:
+            max_opt_nodes = int(raw_max) if raw_max else 10
+        except ValueError:
+            max_opt_nodes = 10
+        if max_opt_nodes <= 0:
+            max_opt_nodes = 10
+
         seen = set()
         opt_idx = 0
 
         for ip_list_url in ip_list_urls:
+            if opt_idx >= max_opt_nodes:
+                break
             try:
                 req = urllib.request.Request(ip_list_url, headers={"User-Agent": "Mozilla/5.0"})
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     lines = resp.read().decode("utf-8", errors="ignore").splitlines()
 
                 for line in lines:
+                    if opt_idx >= max_opt_nodes:
+                        break
                     line = line.strip()
                     if not line or line.startswith("#"):
                         continue
